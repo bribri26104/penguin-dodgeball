@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>펭귄 피구 (Penguin Dodgeball) - 겨울 실내 5:5 &amp; 온라인 대전</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- 상단 스코어보드 & 파이팅 게이지 HUD -->
+  <header class="w-full px-3 py-1.5 bg-slate-900/95 border-b border-slate-700/80 flex items-center justify-between gap-2 z-20 shrink-0">
+    <!-- 왼쪽 팀 HUD (싱글: 나 / 온라인: 호스트) -->
+    <div class="flex flex-col bg-slate-800/90 px-3 py-1.5 rounded-xl border border-slate-700 min-w-[175px] sm:min-w-[250px]">
+      <div class="flex items-center gap-2">
+        <div id="hud-p-dot" class="w-5 h-5 rounded-full border-2 border-sky-300 shadow shrink-0 flex items-center justify-center text-[11px] bg-slate-900">👑</div>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center gap-1.5">
+            <span id="hud-p-name" class="font-game text-sm sm:text-base text-white truncate">황제펭귄</span>
+            <span id="hud-p-role-badge" class="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/25 text-sky-300 font-bold shrink-0">나</span>
+          </div>
+          <div class="flex items-center gap-2 text-[11px]">
+            <span class="text-slate-300">내야 <strong id="hud-p-infield" class="text-sky-400 text-xs">4</strong>/4</span>
+            <span id="hud-p-sub" class="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-bold">선외야 대기</span>
+          </div>
+        </div>
+      </div>
+      <!-- 왼쪽 팀 파이팅 게이지 -->
+      <div class="mt-1 flex items-center gap-1.5">
+        <div class="flex-1 h-2 bg-slate-950 rounded-full overflow-hidden border border-slate-700">
+          <div id="hud-p-gauge-bar" class="h-full bg-gradient-to-r from-sky-400 via-amber-400 to-rose-500 transition-all duration-150" style="width: 0%;"></div>
+        </div>
+        <span id="hud-p-gauge-text" class="text-[10px] font-mono font-bold text-amber-300 w-9 text-right">0%</span>
+      </div>
+    </div>
+
+    <!-- 중앙 타이머 & 상태 -->
+    <div class="flex flex-col items-center justify-center min-w-0">
+      <div class="flex items-center gap-2">
+        <span class="font-game text-sm sm:text-xl tracking-wide text-sky-300 drop-shadow whitespace-nowrap">🐧 펭귄 피구</span>
+        <span id="hud-tourney-badge" class="hidden text-[10px] sm:text-xs font-bold px-2 py-0.5 rounded-full bg-amber-500/25 border border-amber-400/70 text-amber-200 whitespace-nowrap">🏆 1/3차전</span>
+        <span id="hud-timer" class="font-mono font-black text-sm sm:text-lg bg-slate-950 px-2.5 py-0.5 rounded-lg border border-slate-700 text-amber-300">00:00</span>
+      </div>
+      <div id="hud-status-pill" class="text-[11px] font-bold text-slate-300 mt-0.5 truncate max-w-[260px] sm:max-w-[390px]">경기 준비 중</div>
+    </div>
+
+    <!-- 오른쪽 팀 HUD & 유틸리티 버튼 -->
+    <div class="flex items-center gap-1.5 sm:gap-2">
+      <div class="flex flex-col bg-slate-800/90 px-3 py-1.5 rounded-xl border border-slate-700 min-w-[175px] sm:min-w-[250px]">
+        <div class="flex items-center gap-2 justify-end text-right">
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center justify-end gap-1.5">
+              <span id="hud-ai-diff-badge" class="text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-bold shrink-0">AI 보통</span>
+              <span id="hud-ai-name" class="font-game text-sm sm:text-base text-white truncate">아델리펭귄</span>
+            </div>
+            <div class="flex items-center justify-end gap-2 text-[11px]">
+              <span id="hud-ai-sub" class="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-bold">선외야 대기</span>
+              <span class="text-slate-300">내야 <strong id="hud-ai-infield" class="text-rose-400 text-xs">4</strong>/4</span>
+            </div>
+          </div>
+          <div id="hud-ai-dot" class="w-5 h-5 rounded-full border-2 border-rose-300 shadow shrink-0 flex items-center justify-center text-[11px] bg-slate-900">🧤</div>
+        </div>
+        <!-- 오른쪽 팀 파이팅 게이지 -->
+        <div class="mt-1 flex items-center gap-1.5">
+          <span id="hud-ai-gauge-text" class="text-[10px] font-mono font-bold text-rose-300 w-9 text-left">0%</span>
+          <div class="flex-1 h-2 bg-slate-950 rounded-full overflow-hidden border border-slate-700 flex justify-end">
+            <div id="hud-ai-gauge-bar" class="h-full bg-gradient-to-l from-rose-400 via-amber-400 to-yellow-300 transition-all duration-150" style="width: 0%;"></div>
+          </div>
+        </div>
+      </div>
+
+      <button id="btn-quick-folder" type="button" title="PNG 스프라이트·경기장 폴더 연결" class="hidden sm:inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/60 text-amber-200 text-xs font-bold transition">
+        📁 PNG
+      </button>
+      <button id="btn-mute" type="button" title="소리 켜기/끄기" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-base leading-none transition">
+        🔊
+      </button>
+      <button id="btn-menu" type="button" title="팀·경기장 설정" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs sm:text-sm font-bold px-2.5 transition">
+        메뉴
+      </button>
+    </div>
+  </header>
+
+  <!-- 메인 게임 캔버스 영역 -->
+  <main id="canvas-wrapper">
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- 상단 토스트 알림 -->
+    <div id="toast-box" class="hidden absolute top-3 left-1/2 -translate-x-1/2 bg-slate-900/95 border border-sky-400/70 text-sky-100 text-xs sm:text-sm font-bold px-4 py-2 rounded-full shadow-xl z-40 pointer-events-none"></div>
+
+    <!-- 파일 드래그 앤 드롭 안내 -->
+    <div id="drop-overlay" class="hidden absolute inset-0 bg-sky-950/85 border-4 border-dashed border-sky-400 rounded-2xl z-50 items-center justify-center flex-col gap-2">
+      <div class="text-5xl">📂</div>
+      <div class="font-game text-2xl text-sky-200">PNG 스프라이트 · 경기장 이미지를 여기에 놓으세요!</div>
+      <div class="text-sm text-sky-300">배경 투명화 및 코트 여백 보정이 자동으로 적용됩니다.</div>
+    </div>
+
+    <!-- 숨겨진 파일/폴더 업로드 인풋 -->
+    <input type="file" id="input-files" multiple accept="image/png,image/jpeg,image/webp" class="hidden" />
+    <input type="file" id="input-folder" webkitdirectory directory multiple class="hidden" />
+
+    <!-- 경기 준비 & 온라인 대기실 모달 -->
+    <div id="setup-modal" class="absolute inset-0 bg-slate-950/82 backdrop-blur-sm flex items-center justify-center p-2.5 z-30">
+      <div class="bg-slate-900 border-2 border-slate-700 rounded-3xl max-w-4xl w-full p-4 sm:p-5 shadow-2xl overflow-y-auto max-h-[96%] custom-scroll">
+        <!-- 모달 헤더 -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3 border-b border-slate-800 pb-2.5">
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h1 class="font-game text-2xl sm:text-3xl text-sky-300 drop-shadow">🐧 펭귄 피구</h1>
+              <span id="record-badge" class="text-[11px] px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-200 font-bold">🏆 우승 0회 · 🐟 참치 0마리</span>
+            </div>
+            <p class="text-xs text-slate-300 mt-0.5">겨울 실내 5:5 피구 · 3연승 토너먼트 · 4대 종족 필살기 · 교실 온라인 1:1 대전</p>
+          </div>
+          <!-- PNG 수동 연결 보조 버튼 (웹 서버 배포 시 자동 로드됨) -->
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button id="btn-connect-folder" type="button" class="px-2.5 py-1.5 rounded-xl bg-emerald-600/85 hover:bg-emerald-500 text-white text-xs font-bold border border-emerald-400/50 transition">
+              📂 폴더 연결
+            </button>
+            <button id="btn-connect-files" type="button" class="px-2.5 py-1.5 rounded-xl bg-sky-600/85 hover:bg-sky-500 text-white text-xs font-bold border border-sky-400/50 transition">
+              📁 PNG 선택
+            </button>
+            <span id="asset-summary-badge" class="text-[11px] px-2 py-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 font-bold">PNG 확인 중...</span>
+          </div>
+        </div>
+
+        <!-- 3개 게임 모드 선택 탭 -->
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-3">
+          <button id="btn-mode-friendly" type="button" class="mode-tab active-friendly py-2 px-3 rounded-2xl border-2 text-left flex items-center justify-between">
+            <div>
+              <div class="font-game text-sm sm:text-base">⚔️ 친선 경기 (단판)</div>
+              <div class="text-[10px] opacity-85">상대 팀·경기장 자유 선택</div>
+            </div>
+            <span class="text-xl hidden sm:inline">🏐</span>
+          </button>
+          <button id="btn-mode-tournament" type="button" class="mode-tab py-2 px-3 rounded-2xl border-2 border-slate-700 bg-slate-800/85 text-slate-200 hover:border-amber-400/70 text-left flex items-center justify-between">
+            <div>
+              <div class="font-game text-sm sm:text-base">🏆 토너먼트 (3연승)</div>
+              <div class="text-[10px] opacity-85">3팀 격파 시 트로피+왕참치!</div>
+            </div>
+            <span class="text-xl hidden sm:inline">🐟</span>
+          </button>
+          <button id="btn-mode-online" type="button" class="mode-tab py-2 px-3 rounded-2xl border-2 border-slate-700 bg-slate-800/85 text-slate-200 hover:border-violet-400/80 text-left flex items-center justify-between">
+            <div>
+              <div class="font-game text-sm sm:text-base">🌐 온라인 1:1 대전</div>
+              <div class="text-[10px] opacity-85">대기실 · 관리자 랜덤 매칭</div>
+            </div>
+            <span class="text-xl hidden sm:inline">📡</span>
+          </button>
+        </div>
+
+        <!-- PNG 에셋 상태 바 -->
+        <div id="asset-status-strip" class="mb-3 bg-slate-950/70 rounded-xl p-2 border border-slate-800 flex flex-wrap items-center gap-1.5 text-[11px]"></div>
+
+        <!-- [오프라인 영역] 친선 경기 & 토너먼트 설정 -->
+        <div id="offline-setup-sections">
+          <!-- 팀 선택 (4대 종족) + AI 선택 또는 토너먼트 대진표 -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
+            <div class="bg-slate-800/75 p-3 rounded-2xl border border-slate-700">
+              <div class="flex items-center justify-between mb-2">
+                <h2 class="font-game text-base text-sky-300">내 팀 선택 (왼쪽 · 하늘색 링)</h2>
+                <span id="setup-p-label" class="text-xs font-bold bg-sky-500/20 text-sky-200 px-2 py-0.5 rounded-full">황제펭귄</span>
+              </div>
+              <div id="player-team-grid" class="grid grid-cols-2 gap-2"></div>
+            </div>
+
+            <!-- 친선 모드: AI 팀 선택 -->
+            <div id="panel-ai-picker" class="bg-slate-800/75 p-3 rounded-2xl border border-slate-700">
+              <div class="flex items-center justify-between mb-2">
+                <h2 class="font-game text-base text-rose-300">상대 AI 팀 (오른쪽 · 붉은색 링)</h2>
+                <span id="setup-ai-label" class="text-xs font-bold bg-rose-500/20 text-rose-200 px-2 py-0.5 rounded-full">아델리펭귄</span>
+              </div>
+              <div id="ai-team-grid" class="grid grid-cols-2 gap-2"></div>
+            </div>
+
+            <!-- 토너먼트 모드: 3연승 대진표 미리보기 -->
+            <div id="panel-tourney-bracket" class="hidden bg-gradient-to-br from-slate-800/90 to-amber-950/40 p-3 rounded-2xl border border-amber-500/50">
+              <div class="flex items-center justify-between mb-2">
+                <h2 class="font-game text-base text-amber-300">🏆 토너먼트 대진표 (3연승)</h2>
+                <span class="text-[10px] font-bold bg-amber-500/25 text-amber-200 px-2 py-0.5 rounded-full">우승 상품: 🏆 + 🐟 왕참치</span>
+              </div>
+              <div id="tourney-bracket-preview" class="space-y-1.5"></div>
+            </div>
+          </div>
+
+          <!-- 경기장 / 피구공 / 외야 배치 / AI 난이도 -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-3.5">
+            <div id="card-stadium-select" class="bg-slate-800/75 p-3 rounded-2xl border border-slate-700 relative">
+              <div class="flex items-center justify-between mb-2">
+                <h2 class="font-game text-sm text-amber-300">🏟️ 경기장 (3종)</h2>
+                <span id="stadium-auto-tag" class="hidden text-[9px] px-1.5 py-0.5 rounded bg-amber-500/25 text-amber-200 font-bold">라운드 순회</span>
+              </div>
+              <div id="stadium-grid" class="grid grid-cols-3 gap-1.5"></div>
+            </div>
+
+            <div class="bg-slate-800/75 p-3 rounded-2xl border border-slate-700">
+              <h2 class="font-game text-sm text-amber-300 mb-2">🏐 피구공 (3종)</h2>
+              <div id="ball-grid" class="grid grid-cols-3 gap-1.5"></div>
+            </div>
+
+            <div class="bg-slate-800/75 p-3 rounded-2xl border border-slate-700">
+              <h2 class="font-game text-sm text-emerald-300 mb-2">🛡️ 외야 수비 배치</h2>
+              <div id="formation-grid" class="grid grid-cols-1 gap-1"></div>
+            </div>
+
+            <div id="card-diff-select" class="bg-slate-800/75 p-3 rounded-2xl border border-slate-700 relative">
+              <div class="flex items-center justify-between mb-2">
+                <h2 class="font-game text-sm text-sky-300">🤖 AI 난이도</h2>
+                <span id="diff-auto-tag" class="hidden text-[9px] px-1.5 py-0.5 rounded bg-amber-500/25 text-amber-200 font-bold">점진 상승</span>
+              </div>
+              <div id="diff-grid" class="grid grid-cols-1 gap-1.5">
+                <button type="button" data-diff="easy" class="diff-btn py-1.5 rounded-xl font-bold text-xs bg-slate-700 hover:bg-slate-600 border-2 border-transparent transition">쉬움 ❄️</button>
+                <button type="button" data-diff="normal" class="diff-btn py-1.5 rounded-xl font-bold text-xs bg-sky-600 border-2 border-sky-300 text-white transition">보통 ⛄</button>
+                <button type="button" data-diff="hard" class="diff-btn py-1.5 rounded-xl font-bold text-xs bg-slate-700 hover:bg-slate-600 border-2 border-transparent transition">어려움 🏔️</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 핵심 조작 팁 -->
+          <div class="bg-slate-950/65 rounded-xl p-2.5 mb-3.5 text-[11px] text-slate-300 grid grid-cols-1 sm:grid-cols-2 gap-1.5 border border-slate-800">
+            <div>• <strong class="text-sky-300">점프 스파이크:</strong> 땅에서 <span class="kbd">Space</span> 차징 후 <span class="kbd">X</span> 점프, 또는 최고점 반짝임 때 탭!</div>
+            <div>• <strong class="text-amber-300">필살기 발동:</strong> 파이팅 게이지 100% 시 공을 들고 <span class="kbd">F</span> (또는 <span class="kbd">V</span>) 키!</div>
+            <div>• <strong class="text-emerald-300">하이 패스 &amp; 빙판 슬라이딩:</strong> <span class="kbd">C</span> 아군 하이패스/배치기 (남극 빙판은 슬라이딩 부스트!)</div>
+            <div>• <strong class="text-rose-300">토너먼트 우승:</strong> 내 팀 외 3개 펭귄팀을 모두 이기면 <strong>우승 트로피 &amp; 특대 참치</strong> 획득!</div>
+          </div>
+
+          <button id="btn-start-match" type="button" class="btn-primary w-full py-3 rounded-2xl font-game text-xl text-white shadow-lg">
+            경기 시작! 🏐
+          </button>
+        </div>
+
+        <!-- [온라인 영역] 실시간 1:1 대기실 & 관리자 랜덤 매칭 (Socket.IO) -->
+        <div id="online-lobby-panel" class="hidden space-y-3">
+          <!-- 서버 연결 상태 & 학급 방 코드 바 -->
+          <div class="bg-slate-950/80 border border-violet-500/40 rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div class="flex flex-col gap-0.5 min-w-0">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span id="online-conn-badge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40">🐧 펭귄 경기장 문을 여는 중...</span>
+                <span class="text-[11px] text-slate-400">접속 ID: <code id="online-my-uid" class="text-violet-300 font-mono">연결 대기...</code></span>
+              </div>
+              <div class="text-[11px] text-slate-400">같은 <strong class="text-white">학급 방 코드</strong>에 들어온 학생들을 관리자가 랜덤 1:1 매칭합니다. (공 종류는 자동 랜덤!)</div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <label for="online-room-code" class="text-xs font-bold text-violet-200">방 코드</label>
+              <input id="online-room-code" type="text" value="WINTER1" maxlength="12" class="w-24 px-2.5 py-1.5 rounded-xl bg-slate-800 border border-violet-400/50 text-white font-mono font-bold text-xs uppercase focus:outline-none focus:border-violet-300" />
+              <button id="btn-online-room-apply" type="button" class="px-2.5 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition">이동</button>
+            </div>
+          </div>
+
+          <!-- 역할 선택 탭 (학생 대기실 vs 관리자 매칭) -->
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btn-role-student" type="button" class="py-2 px-3 rounded-xl border-2 border-sky-400 bg-sky-600/25 text-sky-100 font-game text-sm sm:text-base transition">
+              🎒 학생 대기실 모드
+            </button>
+            <button id="btn-role-admin" type="button" class="py-2 px-3 rounded-xl border-2 border-slate-700 bg-slate-800/80 text-slate-300 hover:border-amber-400/70 font-game text-sm sm:text-base transition">
+              👨‍🏫 관리자(선생님) 매칭 모드
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <!-- 왼쪽: 학생 입장 카드 또는 관리자 매칭 컨트롤 -->
+            <div class="space-y-3">
+              <!-- 학생 모드 -->
+              <div id="online-student-view" class="bg-slate-800/80 border border-slate-700 rounded-2xl p-3.5 space-y-3">
+                <div>
+                  <label for="online-nickname" class="block font-game text-sm text-sky-300 mb-1">1. 내 닉네임 정하기</label>
+                  <input id="online-nickname" type="text" maxlength="12" placeholder="예: 빙판에이스, 민수" class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-600 text-white text-sm font-bold focus:outline-none focus:border-sky-400" />
+                </div>
+
+                <div>
+                  <div class="flex items-center justify-between mb-1.5">
+                    <span class="font-game text-sm text-sky-300">2. 펭귄팀 미리 선택</span>
+                    <span class="text-[10px] text-amber-300 font-bold">미선택 시 매칭 때 랜덤 배정!</span>
+                  </div>
+                  <div id="online-team-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-1.5"></div>
+                </div>
+
+                <div class="flex gap-2 pt-1">
+                  <button id="btn-online-join" type="button" class="btn-primary flex-1 py-2.5 rounded-xl font-game text-base text-white">
+                    🙋 대기실 입장하기
+                  </button>
+                  <button id="btn-online-leave" type="button" class="hidden btn-secondary px-4 py-2.5 rounded-xl font-game text-sm text-slate-200">
+                    나가기
+                  </button>
+                </div>
+
+                <div id="online-student-status" class="bg-slate-950/70 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-300">
+                  닉네임을 입력하고 <strong class="text-sky-300">대기실 입장하기</strong>를 누르면 대기 목록에 등록됩니다.
+                </div>
+              </div>
+
+              <!-- 관리자 모드 -->
+              <div id="online-admin-view" class="hidden bg-gradient-to-br from-slate-800/90 to-violet-950/40 border border-amber-500/50 rounded-2xl p-3.5 space-y-3">
+                <div class="flex items-center justify-between">
+                  <h3 class="font-game text-base text-amber-300">👨‍🏫 관리자 경기 매칭 컨트롤</h3>
+                  <span class="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200 font-bold">공 종류: 자동 랜덤 🎲</span>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label for="admin-stadium-select" class="block text-[11px] font-bold text-slate-300 mb-1">🏟️ 경기장 설정</label>
+                    <select id="admin-stadium-select" class="w-full px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-600 text-xs font-bold text-white">
+                      <option value="-1">🎲 매 경기 랜덤 배정</option>
+                      <option value="0">🏫 체육관</option>
+                      <option value="1">🧊 남극 빙판</option>
+                      <option value="2">🏖️ 바닷가</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="admin-formation-select" class="block text-[11px] font-bold text-slate-300 mb-1">🛡️ 외야 수비 배치</label>
+                    <select id="admin-formation-select" class="w-full px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-600 text-xs font-bold text-white">
+                      <option value="balanced">상·하·좌·우 균형</option>
+                      <option value="topbottom">상·하 수비 우선</option>
+                      <option value="sides">좌·우 사이드</option>
+                    </select>
+                  </div>
+                </div>
+
+                <button id="btn-admin-start-matching" type="button" class="w-full py-3 rounded-xl font-game text-lg text-white bg-gradient-to-b from-amber-500 to-orange-600 border-b-4 border-orange-800 hover:brightness-110 active:translate-y-0.5 transition shadow-lg">
+                  🎲 랜덤 매칭 및 경기 시작!
+                </button>
+
+                <div class="flex flex-wrap gap-2">
+                  <button id="btn-admin-add-demo" type="button" class="flex-1 py-1.5 px-2.5 rounded-xl bg-slate-700 hover:bg-slate-600 border border-slate-500 text-[11px] font-bold text-slate-100 transition">
+                    ➕ 테스트 학생(봇) 추가
+                  </button>
+                  <button id="btn-admin-reset-room" type="button" class="py-1.5 px-3 rounded-xl bg-rose-600/80 hover:bg-rose-500 border border-rose-400/50 text-[11px] font-bold text-white transition">
+                    🔄 대기실 초기화
+                  </button>
+                </div>
+
+                <div class="bg-slate-950/70 border border-slate-800 rounded-xl p-2 text-[11px] text-slate-300 space-y-0.5">
+                  <div>• 대기 중인 학생들을 무작위로 2명씩 짝지어 <strong>실시간 1:1 경기</strong>를 자동 시작합니다.</div>
+                  <div>• 팀을 정하지 않은 학생은 4대 펭귄팀 중 <strong>자동 랜덤 배정</strong>됩니다.</div>
+                  <div>• 홀수 인원일 경우 1명은 부전승 대기 안내되며, 테스트 봇을 추가해 짝을 맞출 수도 있습니다.</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 오른쪽: 실시간 대기 목록 & 매칭 대진표 -->
+            <div class="space-y-2.5">
+              <div class="bg-slate-900/90 border border-slate-700 rounded-2xl p-3">
+                <div class="flex items-center justify-between mb-2">
+                  <h3 class="font-game text-sm text-sky-300">👥 대기실 학생 목록</h3>
+                  <span id="online-waiting-count" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-200">대기 0명</span>
+                </div>
+                <div id="online-roster-list" class="space-y-1.5 max-h-36 overflow-y-auto pr-1 text-xs custom-scroll">
+                  <div class="text-slate-500 text-center py-4">아직 대기실에 입장한 학생이 없습니다.</div>
+                </div>
+              </div>
+
+              <div class="bg-slate-900/90 border border-slate-700 rounded-2xl p-3">
+                <div class="flex items-center justify-between mb-2">
+                  <h3 class="font-game text-sm text-amber-300">⚔️ 실시간 매칭 대진표</h3>
+                  <span id="online-match-count" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200">0경기</span>
+                </div>
+                <div id="online-matches-list" class="space-y-1.5 max-h-36 overflow-y-auto pr-1 text-xs custom-scroll">
+                  <div class="text-slate-500 text-center py-4">관리자가 매칭 시작을 누르면 대진표가 표시됩니다.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 경기 종료 · 토너먼트 우승 상품(트로피+왕참치) 모달 -->
+    <div id="gameover-modal" class="hidden absolute inset-0 bg-slate-950/82 backdrop-blur-sm flex items-center justify-center p-3 z-30">
+      <div class="bg-slate-900 border-2 border-slate-700 rounded-3xl max-w-lg w-full p-5 sm:p-6 shadow-2xl text-center overflow-y-auto max-h-[95%] custom-scroll">
+        <!-- 일반 승패 이모지 -->
+        <div id="go-emoji" class="text-5xl mb-2">🏆</div>
+
+        <!-- 토너먼트 3연승 최종 우승 전용 상품 박스 (황금 트로피 + 특대 왕참치) -->
+        <div id="champion-prize-box" class="hidden mb-4 p-4 rounded-2xl bg-gradient-to-b from-amber-500/25 via-yellow-500/15 to-slate-900 border-2 border-amber-400/80 shadow-lg">
+          <div class="text-xs font-bold text-amber-200 tracking-wider mb-2">✨ 겨울 펭귄 피구 챔피언 공식 상품 ✨</div>
+          <div class="flex items-center justify-center gap-6 my-1">
+            <div class="flex flex-col items-center">
+              <div class="text-6xl trophy-float drop-shadow">🏆</div>
+              <span class="text-xs font-game text-amber-300 mt-1">황금 우승 트로피</span>
+            </div>
+            <div class="text-2xl font-game text-amber-200">+</div>
+            <div class="flex flex-col items-center">
+              <div class="relative tuna-wiggle">
+                <span class="text-6xl drop-shadow">🐟</span>
+                <span class="absolute -top-1 -right-2 text-2xl">🎀</span>
+              </div>
+              <span class="text-xs font-game text-sky-300 mt-1">특대 왕참치 선물</span>
+            </div>
+          </div>
+          <div id="champion-tuna-total" class="mt-2.5 text-xs font-bold text-amber-100 bg-slate-950/60 py-1.5 px-3 rounded-full inline-block border border-amber-400/40">
+            🐟 특대 왕참치 +1마리 획득!
+          </div>
+        </div>
+
+        <h2 id="go-title" class="font-game text-2xl sm:text-3xl text-amber-300 mb-1">승리했습니다!</h2>
+        <p id="go-subtitle" class="text-xs sm:text-sm text-slate-300 mb-3.5">황제펭귄팀이 승리했습니다!</p>
+
+        <!-- 토너먼트 3라운드 진행 현황 -->
+        <div id="go-tourney-progress" class="hidden mb-3.5 bg-slate-950/65 p-2.5 rounded-2xl border border-slate-800">
+          <div class="text-[11px] font-bold text-amber-300 mb-2">🏆 토너먼트 진행 현황</div>
+          <div id="go-tourney-steps" class="grid grid-cols-3 gap-2"></div>
+        </div>
+
+        <!-- 경기 MVP 배지 -->
+        <div class="mb-3.5 bg-sky-500/12 border border-sky-400/35 rounded-xl px-3 py-2 text-xs text-sky-200 font-bold">
+          ⭐ 경기 MVP: <span id="go-mvp-text" class="text-white">-</span>
+        </div>
+
+        <!-- 경기 통계 4종 -->
+        <div class="grid grid-cols-2 gap-2 mb-5 text-left">
+          <div class="bg-slate-800/90 p-2.5 rounded-xl border border-slate-700">
+            <div id="stat-label-time" class="text-[11px] text-slate-400">경기 시간</div>
+            <div id="stat-time" class="font-game text-lg text-white">00:00</div>
+          </div>
+          <div class="bg-slate-800/90 p-2.5 rounded-xl border border-slate-700">
+            <div id="stat-label-outs" class="text-[11px] text-slate-400">총 아웃 (내 팀)</div>
+            <div id="stat-outs" class="font-game text-lg text-sky-400">0회</div>
+          </div>
+          <div class="bg-slate-800/90 p-2.5 rounded-xl border border-slate-700">
+            <div id="stat-label-catches" class="text-[11px] text-slate-400">캐치 성공</div>
+            <div id="stat-catches" class="font-game text-lg text-emerald-400">0회</div>
+          </div>
+          <div class="bg-slate-800/90 p-2.5 rounded-xl border border-slate-700">
+            <div id="stat-label-special" class="text-[11px] text-slate-400">필살기 / 찬스볼</div>
+            <div id="stat-special" class="font-game text-lg text-amber-400">0회 / 0득점</div>
+          </div>
+        </div>
+
+        <!-- 결과 화면 액션 버튼 -->
+        <div class="flex flex-wrap gap-2.5">
+          <button id="btn-next-round" type="button" class="hidden w-full py-3 rounded-xl font-game text-lg text-white bg-gradient-to-b from-amber-500 to-orange-600 border-b-4 border-orange-800 hover:brightness-110 transition shadow-lg">
+            다음 라운드 출격! ➔
+          </button>
+          <button id="btn-online-return" type="button" class="hidden flex-1 py-3 rounded-xl font-game text-lg text-white bg-gradient-to-b from-violet-500 to-purple-700 border-b-4 border-purple-900 hover:brightness-110 transition">
+            📡 대기실로 복귀
+          </button>
+          <button id="btn-rematch" type="button" class="btn-primary flex-1 py-3 rounded-xl font-game text-lg text-white">
+            다시 하기
+          </button>
+          <button id="btn-change-team" type="button" class="btn-secondary flex-1 py-3 rounded-xl font-game text-lg text-slate-100">
+            메뉴로
+          </button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- 하단 조작 안내 & 필살기 버튼 바 -->
+  <footer class="w-full px-3 py-1.5 bg-slate-900/95 border-t border-slate-700/80 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[11px] sm:text-xs text-slate-300 z-20 shrink-0">
+    <div class="flex items-center"><span class="kbd">방향키</span><span class="kbd">WASD</span> 8방향 이동</div>
+    <div class="flex items-center"><span class="kbd">Space</span><span class="kbd">Z</span> 던지기(선차징·정점 스파이크) / 캐치</div>
+    <div class="flex items-center"><span class="kbd">X</span><span class="kbd">Shift</span> 점프</div>
+    <div class="flex items-center"><span class="kbd">C</span> 패스 / 배치기</div>
+    <button id="btn-special-trigger" type="button" class="flex items-center px-2 py-0.5 rounded-lg bg-slate-800 border border-slate-600 text-amber-300 font-bold transition">
+      <span class="kbd">F</span><span id="footer-special-label">불꽃슛 (0%)</span>
+    </button>
+  </footer>
+
+  <!-- Socket.IO 클라이언트 & 5개 분할 모듈 스크립트 -->
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="js/01_config_assets.js"></script>
+  <script src="js/02_engine_physics.js"></script>
+  <script src="js/03_renderer.js"></script>
+  <script src="js/04_tournament_ui.js"></script>
+  <script src="js/05_online_client.js"></script>
+</body>
+</html>
