@@ -76,7 +76,8 @@ function createBall() {
     nearMissChecked: {},
     live: false,
     trail: [],
-    spin: 0
+    spin: 0,
+    looseStuckTimer: 0
   };
 }
 
@@ -388,6 +389,43 @@ function isPeakSweetSpot(p) {
   return p.z > 0.21 && Math.abs(p.vz) < 0.54;
 }
 
+/**
+ * 임의의 좌표를 해당 팀의 유효한 외야 ㄷ자 통로 안으로 투영합니다.
+ */
+function clampPointToOutfield(teamIdx, x, y) {
+  const b = getOutfieldBounds(y);
+  let cx = x;
+  let cy = y;
+
+  if (teamIdx === 0) {
+    cx = Math.max(0.06, Math.min(b.outerX, cx));
+    cy = Math.max(b.topOuterY, Math.min(b.botOuterY, cy));
+    if (cx < b.innerX && cy > b.topInnerY && cy < b.botInnerY) {
+      const dRight = b.innerX - cx;
+      const dTop = cy - b.topInnerY;
+      const dBot = b.botInnerY - cy;
+      const m = Math.min(dRight, dTop, dBot);
+      if (m === dRight) cx = b.innerX;
+      else if (m === dTop) cy = b.topInnerY;
+      else cy = b.botInnerY;
+    }
+  } else {
+    cx = Math.max(-b.outerX, Math.min(-0.06, cx));
+    cy = Math.max(b.topOuterY, Math.min(b.botOuterY, cy));
+    if (cx > -b.innerX && cy > b.topInnerY && cy < b.botInnerY) {
+      const dLeft = cx - (-b.innerX);
+      const dTop = cy - b.topInnerY;
+      const dBot = b.botInnerY - cy;
+      const m = Math.min(dLeft, dTop, dBot);
+      if (m === dLeft) cx = -b.innerX;
+      else if (m === dTop) cy = b.topInnerY;
+      else cy = b.botInnerY;
+    }
+  }
+
+  return { x: cx, y: cy };
+}
+
 function clampPenguinToZone(p) {
   if (p.role === 'infield') {
     if (p.team === 0) {
@@ -397,102 +435,200 @@ function clampPenguinToZone(p) {
     }
     p.y = Math.max(COURT.inMinY, Math.min(COURT.inMaxY, p.y));
   } else {
-    const b = getOutfieldBounds(p.y);
-    if (p.team === 0) {
-      p.x = Math.max(0.06, Math.min(b.outerX, p.x));
-      p.y = Math.max(b.topOuterY, Math.min(b.botOuterY, p.y));
-      if (p.x < b.innerX && p.y > b.topInnerY && p.y < b.botInnerY) {
-        const dRight = b.innerX - p.x;
-        const dTop = p.y - b.topInnerY;
-        const dBot = b.botInnerY - p.y;
-        const m = Math.min(dRight, dTop, dBot);
-        if (m === dRight) p.x = b.innerX;
-        else if (m === dTop) p.y = b.topInnerY;
-        else p.y = b.botInnerY;
-      }
-    } else {
-      p.x = Math.max(-b.outerX, Math.min(-0.06, p.x));
-      p.y = Math.max(b.topOuterY, Math.min(b.botOuterY, p.y));
-      if (p.x > -b.innerX && p.y > b.topInnerY && p.y < b.botInnerY) {
-        const dLeft = p.x - (-b.innerX);
-        const dTop = p.y - b.topInnerY;
-        const dBot = b.botInnerY - p.y;
-        const m = Math.min(dLeft, dTop, dBot);
-        if (m === dLeft) p.x = -b.innerX;
-        else if (m === dTop) p.y = b.topInnerY;
-        else p.y = b.botInnerY;
-      }
-    }
+    const pt = clampPointToOutfield(p.team, p.x, p.y);
+    p.x = pt.x;
+    p.y = pt.y;
   }
 }
 
+/**
+ * 축 분리 충돌 처리(Axis-Separated Wall Sliding):
+ * 외야 오목 코너에서 X축과 Y축을 분리해 충돌 보정함으로써
+ * 코너 끼임 및 좌우 떨림 없이 벽면을 따라 매끄럽게 미끄러져 이동합니다.
+ */
+function movePenguinWithWallSlide(p, stepX, stepY) {
+  if (p.role !== 'outfield') {
+    p.x += stepX;
+    p.y += stepY;
+    clampPenguinToZone(p);
+    return;
+  }
+
+  const sideSign = p.team === 0 ? 1 : -1;
+  const bCur = getOutfieldBounds(p.y);
+  const prevX = p.x;
+  const prevY = p.y;
+
+  // 1) X축 이동 및 내야 금지 구역 수직벽 슬라이딩
+  let nx = prevX + stepX;
+  if (sideSign > 0) {
+    nx = Math.max(0.06, Math.min(bCur.outerX, nx));
+    if (nx < bCur.innerX && prevY > bCur.topInnerY && prevY < bCur.botInnerY) {
+      nx = bCur.innerX;
+    }
+  } else {
+    nx = Math.max(-bCur.outerX, Math.min(-0.06, nx));
+    if (nx > -bCur.innerX && prevY > bCur.topInnerY && prevY < bCur.botInnerY) {
+      nx = -bCur.innerX;
+    }
+  }
+
+  // 2) Y축 이동 및 내야 금지 구역 수평벽 슬라이딩
+  let ny = Math.max(bCur.topOuterY, Math.min(bCur.botOuterY, prevY + stepY));
+  const inForbiddenX = sideSign > 0 ? (nx < bCur.innerX) : (nx > -bCur.innerX);
+  if (inForbiddenX && ny > bCur.topInnerY && ny < bCur.botInnerY) {
+    if (prevY <= bCur.topInnerY) {
+      ny = bCur.topInnerY;
+    } else if (prevY >= bCur.botInnerY) {
+      ny = bCur.botInnerY;
+    } else {
+      ny = Math.abs(ny - bCur.topInnerY) < Math.abs(ny - bCur.botInnerY)
+        ? bCur.topInnerY
+        : bCur.botInnerY;
+    }
+  }
+
+  // 3) 원근 외곽선(y에 따른 outerX 변화) 최종 보정
+  const bNew = getOutfieldBounds(ny);
+  if (sideSign > 0) {
+    nx = Math.max(0.06, Math.min(bNew.outerX, nx));
+  } else {
+    nx = Math.max(-bNew.outerX, Math.min(-0.06, nx));
+  }
+
+  p.x = nx;
+  p.y = ny;
+}
+
+/**
+ * 외야 ㄷ자 통로를 따라 이동할 때의 실제 경로 거리를 계산합니다.
+ */
+function getOutfieldCorridorDistance(teamIdx, x1, y1, x2, y2) {
+  const b = getOutfieldBounds(0.5);
+  const sideSign = teamIdx === 0 ? 1 : -1;
+  const laneX = sideSign * ((b.innerX + b.outerX) * 0.5);
+  const topY = (b.topInnerY + b.topOuterY) * 0.5;
+  const botY = (b.botInnerY + b.botOuterY) * 0.5;
+
+  const p1 = clampPointToOutfield(teamIdx, x1, y1);
+  const p2 = clampPointToOutfield(teamIdx, x2, y2);
+
+  const onSide1 = sideSign > 0 ? p1.x >= b.innerX : p1.x <= -b.innerX;
+  const onSide2 = sideSign > 0 ? p2.x >= b.innerX : p2.x <= -b.innerX;
+  const onTop1 = p1.y <= b.topInnerY;
+  const onTop2 = p2.y <= b.topInnerY;
+  const onBot1 = p1.y >= b.botInnerY;
+  const onBot2 = p2.y >= b.botInnerY;
+
+  if ((onSide1 && onSide2) || (onTop1 && onTop2) || (onBot1 && onBot2)) {
+    return Math.hypot(p2.x - p1.x, p2.y - p1.y);
+  }
+  if ((onTop1 && onSide2) || (onSide1 && onTop2)) {
+    return Math.hypot(laneX - p1.x, topY - p1.y) + Math.hypot(p2.x - laneX, p2.y - topY);
+  }
+  if ((onBot1 && onSide2) || (onSide1 && onBot2)) {
+    return Math.hypot(laneX - p1.x, botY - p1.y) + Math.hypot(p2.x - laneX, p2.y - botY);
+  }
+  const c1Y = onTop1 ? topY : botY;
+  const c2Y = onTop2 ? topY : botY;
+  return Math.hypot(laneX - p1.x, c1Y - p1.y) + Math.abs(c2Y - c1Y) + Math.hypot(p2.x - laneX, p2.y - c2Y);
+}
+
+/**
+ * 2단계 직각 코너 경유 + 벽 슬라이딩 + 방향 전환 히스테리시스로
+ * 외야 AI가 코너에 걸려 떨지 않고 목표까지 정확히 이동합니다.
+ */
 function navigateOutfieldToward(p, tx, ty, speed, dt) {
   const b = getOutfieldBounds(p.y);
+  const bMid = getOutfieldBounds(0.5);
   const sideSign = p.team === 0 ? 1 : -1;
-  const laneX = sideSign * ((b.innerX + b.outerX) * 0.5);
+  const laneX = sideSign * ((bMid.innerX + bMid.outerX) * 0.5);
   const topLaneY = (b.topInnerY + b.topOuterY) * 0.5;
   const botLaneY = (b.botInnerY + b.botOuterY) * 0.5;
 
-  const getRegion = (x, y) => {
-    if (y <= b.topInnerY + 0.01) return 'top';
-    if (y >= b.botInnerY - 0.01) return 'bot';
-    return 'side';
-  };
+  // 목표 좌표를 유효한 외야 ㄷ자 통로 안으로 투영
+  const goal = clampPointToOutfield(p.team, tx, ty);
 
-  const curReg = getRegion(p.x, p.y);
-  const tgtReg = getRegion(tx, ty);
-  let wx = tx, wy = ty;
+  const pInSideStrict = sideSign > 0 ? p.x >= b.innerX : p.x <= -b.innerX;
+  const gInSideStrict = sideSign > 0 ? goal.x >= b.innerX : goal.x <= -b.innerX;
+  const pInTopStrict = p.y <= b.topInnerY;
+  const gInTopStrict = goal.y <= b.topInnerY;
+  const pInBotStrict = p.y >= b.botInnerY;
+  const gInBotStrict = goal.y >= b.botInnerY;
 
-  if (curReg !== tgtReg) {
-    if ((curReg === 'top' && tgtReg === 'side') || (curReg === 'side' && tgtReg === 'top')) {
-      if (Math.hypot(p.x - laneX, p.y - topLaneY) > 0.08) {
-        wx = laneX; wy = topLaneY;
-      }
-    } else if ((curReg === 'bot' && tgtReg === 'side') || (curReg === 'side' && tgtReg === 'bot')) {
-      if (Math.hypot(p.x - laneX, p.y - botLaneY) > 0.08) {
-        wx = laneX; wy = botLaneY;
-      }
-    } else {
+  // 같은 볼록 직선 통로(상단 / 하단 / 사이드)를 공유할 때만 직선 이동
+  const canGoDirect =
+    (pInSideStrict && gInSideStrict) ||
+    (pInTopStrict && gInTopStrict) ||
+    (pInBotStrict && gInBotStrict);
+
+  let wx = goal.x;
+  let wy = goal.y;
+
+  if (!canGoDirect) {
+    if (pInTopStrict && !pInSideStrict) {
+      // 상단 레인 -> 사이드 코너까지 완전히 진입
       wx = laneX;
-      wy = curReg === 'top' ? topLaneY : botLaneY;
-      if (Math.hypot(p.x - wx, p.y - wy) < 0.09) {
-        wy = tgtReg === 'top' ? topLaneY : botLaneY;
-      }
+      wy = topLaneY;
+    } else if (pInBotStrict && !pInSideStrict) {
+      // 하단 레인 -> 사이드 코너까지 완전히 진입
+      wx = laneX;
+      wy = botLaneY;
+    } else {
+      // 사이드 레인 -> 목표가 상단이면 상단 코너, 하단이면 하단 코너로 수직 이동
+      wx = laneX;
+      wy = gInTopStrict ? topLaneY : botLaneY;
     }
   }
 
   const dx = wx - p.x;
   const dy = wy - p.y;
   const d = Math.hypot(dx, dy);
-  if (d > 0.025) {
-    p.x += (dx / d) * speed * dt;
-    p.y += (dy / d) * speed * dt;
-    p.facing = Math.abs(dx) > 0.02 ? (dx > 0 ? 1 : -1) : (p.team === 0 ? -1 : 1);
+
+  if (d > 0.022) {
+    const step = Math.min(d, speed * dt);
+    movePenguinWithWallSlide(p, (dx / d) * step, (dy / d) * step);
+    // 방향 전환 히스테리시스: 미세 떨림으로 좌우가 번갈아 뒤집히는 현상 방지
+    if (Math.abs(dx) > 0.06) {
+      p.facing = dx > 0 ? 1 : -1;
+    }
     p.state = 'walk';
   } else {
     p.state = 'idle';
     p.facing = p.team === 0 ? -1 : 1;
   }
-  clampPenguinToZone(p);
 }
 
+/**
+ * 중앙선(-0.02~+0.02) 및 내야선~외야선 경계 틈새 사각지대를 완전히 제거한
+ * 팀별 외야 루즈볼 인식 판정입니다.
+ */
 function isOutfieldBallForTeam(teamIdx, b) {
-  const bd = getOutfieldBounds(b.y);
   if (teamIdx === 0) {
-    return b.x >= 0.02 && (b.x >= bd.innerX - 0.10 || b.y <= bd.topInnerY + 0.08 || b.y >= bd.botInnerY - 0.08);
+    return b.x >= 0 && (b.x >= 0.93 || b.y <= 0.06 || b.y >= 0.94);
   }
-  return b.x <= -0.02 && (b.x <= -bd.innerX + 0.10 || b.y <= bd.topInnerY + 0.08 || b.y >= bd.botInnerY - 0.08);
+  return b.x < 0 && (b.x <= -0.93 || b.y <= 0.06 || b.y >= 0.94);
 }
 
+/**
+ * 직선 거리가 아닌 실제 ㄷ자 외야 통로 이동 거리를 기준으로
+ * 가장 빨리 공에 도달할 수 있는 외야수 1마리를 선정합니다.
+ */
 function isClosestOutfielderForBall(p, b) {
   const ctrlId = game.controlledIds[p.team];
-  const outs = getOutfielders(p.team).filter(o => o.hitTimer <= 0 && o.id !== ctrlId);
+  const outs = getOutfielders(p.team).filter(
+    o => o.hitTimer <= 0 && o.stunTimer <= 0 && o.id !== ctrlId
+  );
   if (outs.length === 0) return false;
+
   let closest = outs[0];
-  let minD = Math.hypot(closest.x - b.x, closest.y - b.y);
+  let minD = getOutfieldCorridorDistance(p.team, closest.x, closest.y, b.x, b.y);
   for (let i = 1; i < outs.length; i++) {
-    const d = Math.hypot(outs[i].x - b.x, outs[i].y - b.y);
-    if (d < minD) { minD = d; closest = outs[i]; }
+    const d = getOutfieldCorridorDistance(p.team, outs[i].x, outs[i].y, b.x, b.y);
+    if (d < minD) {
+      minD = d;
+      closest = outs[i];
+    }
   }
   return closest.id === p.id;
 }
@@ -1070,19 +1206,17 @@ function applyPlayerInputToTeam(teamIdx, inp, dt) {
 
   const spStats = game.teams[teamIdx].info.stats;
 
-  // 8방향 이동
+  // 8방향 이동 (외야 코너 벽 슬라이딩 적용)
   if (ctrl.slideTimer <= 0) {
     if (inp.ix !== 0 || inp.iy !== 0) {
       const len = Math.hypot(inp.ix, inp.iy);
       const speed = 0.68 * spStats.speed;
-      ctrl.x += (inp.ix / len) * speed * dt;
-      ctrl.y += (inp.iy / len) * speed * dt;
+      movePenguinWithWallSlide(ctrl, (inp.ix / len) * speed * dt, (inp.iy / len) * speed * dt);
       if (inp.ix !== 0) ctrl.facing = inp.ix > 0 ? 1 : -1;
       if (ctrl.z === 0 && ctrl.stateTimer <= 0) ctrl.state = 'walk';
     } else if (ctrl.z === 0 && ctrl.stateTimer <= 0) {
       ctrl.state = 'idle';
     }
-    clampPenguinToZone(ctrl);
   }
 
   // 점프 (선차징 유지)
@@ -1210,22 +1344,23 @@ function updateAI(p, dt) {
   // 루즈볼 추적
   if (b.state === 'loose') {
     if (p.role === 'infield') {
-      const ballOnMySide = (p.team === 0 && b.x < 0.02) || (p.team === 1 && b.x > -0.02);
-      if (ballOnMySide) {
+      const ballOnMySide = (p.team === 0 && b.x <= 0.02) || (p.team === 1 && b.x >= -0.02);
+      const ballReachableInfield = Math.abs(b.x) <= 1.00 && b.y >= 0.01 && b.y <= 0.99;
+      if (ballOnMySide && ballReachableInfield) {
         const dx = b.x - p.x;
         const dy = b.y - p.y;
         const d = Math.hypot(dx, dy);
         if (d > 0.03) {
           p.x += (dx / d) * moveSpeed * dt;
           p.y += (dy / d) * moveSpeed * dt;
-          p.facing = dx >= 0 ? 1 : -1;
+          if (Math.abs(dx) > 0.04) p.facing = dx >= 0 ? 1 : -1;
           p.state = 'walk';
           clampPenguinToZone(p);
           return;
         }
       }
     } else if (isOutfieldBallForTeam(p.team, b) && isClosestOutfielderForBall(p, b)) {
-      navigateOutfieldToward(p, b.x, b.y, moveSpeed * 1.05, dt);
+      navigateOutfieldToward(p, b.x, b.y, moveSpeed * 1.08, dt);
       return;
     }
   }
@@ -1534,15 +1669,13 @@ function update(dt) {
 
     // 강타 캐치 뒤로 밀림 반동
     if (Math.hypot(p.recoilVx, p.recoilVy) > 0.02) {
-      p.x += p.recoilVx * dt;
-      p.y += p.recoilVy * dt;
+      movePenguinWithWallSlide(p, p.recoilVx * dt, p.recoilVy * dt);
       const damp = Math.pow(0.06, dt);
       p.recoilVx *= damp;
       p.recoilVy *= damp;
       if (Math.random() < dt * 32) {
         spawnParticles(p.x, p.y, 0.02, 1, '#cbd5e1', 0.35, 3, { fromNet: true });
       }
-      clampPenguinToZone(p);
     } else {
       p.recoilVx = 0;
       p.recoilVy = 0;
@@ -1553,13 +1686,15 @@ function update(dt) {
       const boost = game.teams[p.team].info.stats.slideBoost;
       const iceMul = getCurrentStadium().id === 'antarctica' ? 1.14 : 1.0;
       p.slideTimer -= dt;
-      p.x += p.slideDirX * 1.25 * boost * iceMul * dt;
-      p.y += p.slideDirY * 1.05 * boost * iceMul * dt;
+      movePenguinWithWallSlide(
+        p,
+        p.slideDirX * 1.25 * boost * iceMul * dt,
+        p.slideDirY * 1.05 * boost * iceMul * dt
+      );
       p.state = 'slide';
       if (Math.random() < dt * (iceMul > 1 ? 38 : 28)) {
         spawnParticles(p.x - p.slideDirX * 0.05, p.y, 0.02, 1, iceMul > 1 ? ['#67e8f9', '#ffffff'] : '#e0f2fe', 0.38, 3.5, { fromNet: true });
       }
-      clampPenguinToZone(p);
     }
 
     // 피격 넉백 또는 AI 실행
@@ -1681,6 +1816,7 @@ function updateBall(dt) {
     b.y = holder.y + 0.01;
     b.z = holder.z + 0.14;
     b.trail = [];
+    b.looseStuckTimer = 0;
     return;
   }
 
@@ -1835,6 +1971,26 @@ function updateBall(dt) {
   if (b.y <  minBY) { b.y =  minBY; b.vy = Math.abs(b.vy) * 0.62; b.live = false; b.specialType = null; b.state = 'loose'; }
   if (b.y >  maxBY) { b.y =  maxBY; b.vy = -Math.abs(b.vy) * 0.62; b.live = false; b.specialType = null; b.state = 'loose'; }
 
+  // 정지 루즈볼 사각지대 방지 안전장치 (2.5초 이상 멈춰 있으면 가까운 코트 쪽으로 살짝 굴림)
+  if (b.state === 'loose' && b.z <= 0.08 && Math.hypot(b.vx, b.vy) < 0.08) {
+    b.looseStuckTimer = (b.looseStuckTimer || 0) + dt;
+    if (b.looseStuckTimer > 2.5) {
+      b.looseStuckTimer = 0;
+      const targetX = Math.abs(b.x) < 0.08
+        ? (b.x >= 0 ? 0.35 : -0.35)
+        : (b.x > 0 ? Math.min(0.65, b.x - 0.16) : Math.max(-0.65, b.x + 0.16));
+      const targetY = b.y < 0.10 ? 0.25 : (b.y > 0.90 ? 0.75 : 0.50);
+      const ndx = targetX - b.x;
+      const ndy = targetY - b.y;
+      const nd = Math.hypot(ndx, ndy) || 1;
+      b.vx = (ndx / nd) * 0.65;
+      b.vy = (ndy / nd) * 0.65;
+      b.vz = 0.35;
+    }
+  } else {
+    b.looseStuckTimer = 0;
+  }
+
   // 펭귄 충돌 & 아슬아슬 회피 판정
   for (const p of game.penguins) {
     if (p.hitTimer > 0) continue;
@@ -1854,9 +2010,9 @@ function updateBall(dt) {
       showBanner('경기 시작!', `${game.teams[p.team].info.name} 선공!`, game.teams[p.team].info.accent, 1.3);
       return;
     }
-
-    // 루즈볼 또는 아군 패스 수령
-    const pickupRadius = p.slideTimer > 0 ? 0.17 : (b.state === 'pass' ? 0.16 : 0.115);
+    // 루즈볼 또는 아군 패스 수령 (외야수는 경계선 바로 앞 공도 깔끔히 줍도록 반경 보정)
+    const basePickup = p.role === 'outfield' ? 0.155 : 0.12;
+    const pickupRadius = p.slideTimer > 0 ? 0.18 : (b.state === 'pass' ? 0.16 : basePickup);
     const passZOk = b.state === 'pass' ? (b.z <= p.z + 0.44) : zOverlap;
     if ((b.state === 'loose' || (b.state === 'pass' && b.ownerTeam === p.team)) && horizDist < pickupRadius && passZOk) {
       grabBall(p, b.isChance);
@@ -1935,6 +2091,7 @@ function grabBall(p, grantChance = false) {
   b.isSpike = false;
   b.specialType = null;
   b.vx = 0; b.vy = 0; b.vz = 0;
+  b.looseStuckTimer = 0;
   p.hasChanceBall = grantChance;
   const diff = DIFFICULTIES[selectedDifficulty];
   p.aiThrowWait = diff.throwDelay[0] + Math.random() * (diff.throwDelay[1] - diff.throwDelay[0]);
